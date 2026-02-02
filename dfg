@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<title>Voxel Game – Water</title>
+<style>
+  body { margin:0; overflow:hidden; cursor:crosshair; }
+  #ui {
+    position:fixed;
+    top:10px;
+    left:10px;
+    background:rgba(0,0,0,.5);
+    color:white;
+    font-family:sans-serif;
+    padding:8px;
+    border-radius:6px;
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+Blok: <span id="blockType">Grass</span><br>
+1 = Grass | 2 = Stone | 3 = Water
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { PointerLockControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/PointerLockControls.js';
+
+function makeTexture(draw){
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  draw(ctx);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  return t;
+}
+
+const stoneTex = makeTexture(ctx=>{
+  ctx.fillStyle='#888';ctx.fillRect(0,0,64,64);
+  for(let i=0;i<300;i++){
+    ctx.fillStyle=`rgb(${120+Math.random()*40},${120+Math.random()*40},${120+Math.random()*40})`;
+    ctx.fillRect(Math.random()*64,Math.random()*64,2,2);
+  }
+});
+const grassTop = makeTexture(ctx=>{
+  ctx.fillStyle='#3cb043';ctx.fillRect(0,0,64,64);
+  for(let i=0;i<200;i++){
+    ctx.fillStyle='#2e8b2e';
+    ctx.fillRect(Math.random()*64,Math.random()*64,2,2);
+  }
+});
+const dirtTex = makeTexture(ctx=>{
+  ctx.fillStyle='#8b4513';ctx.fillRect(0,0,64,64);
+  for(let i=0;i<200;i++){
+    ctx.fillStyle='#6b3a10';
+    ctx.fillRect(Math.random()*64,Math.random()*64,2,2);
+  }
+});
+
+const grassMaterials = [
+  new THREE.MeshStandardMaterial({ map: dirtTex }),
+  new THREE.MeshStandardMaterial({ map: dirtTex }),
+  new THREE.MeshStandardMaterial({ map: grassTop }),
+  new THREE.MeshStandardMaterial({ map: dirtTex }),
+  new THREE.MeshStandardMaterial({ map: dirtTex }),
+  new THREE.MeshStandardMaterial({ map: dirtTex })
+];
+const stoneMaterial = new THREE.MeshStandardMaterial({ map: stoneTex });
+const waterMaterial = new THREE.MeshStandardMaterial({
+  color: 0x3399ff,
+  transparent: true,
+  opacity: 0.6,
+  roughness: 0.1,
+  metalness: 0.3
+});
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+const camera = new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff,0.6));
+const sun = new THREE.DirectionalLight(0xffffff,0.8);
+sun.position.set(10,20,10);
+scene.add(sun);
+
+const controls = new PointerLockControls(camera,document.body);
+document.body.addEventListener('click',()=>controls.lock());
+scene.add(controls.getObject());
+camera.position.set(0,3,5);
+
+let velY = 0;
+const gravity = 0.01;
+let canJump = false;
+const keys = {};
+addEventListener('keydown',e=>keys[e.code]=true);
+addEventListener('keyup',e=>keys[e.code]=false);
+
+const geometry = new THREE.BoxGeometry(1,1,1);
+const blocks = [];
+const waterBlocks = [];
+let currentBlock = 'grass';
+const uiBlock = document.getElementById('blockType');
+
+addEventListener('keydown',e=>{
+  if(e.code==='Digit1'){currentBlock='grass';uiBlock.textContent='Grass';}
+  if(e.code==='Digit2'){currentBlock='stone';uiBlock.textContent='Stone';}
+  if(e.code==='Digit3'){currentBlock='water';uiBlock.textContent='Water';}
+});
+
+function createBlock(x,y,z,type){
+  let mat = stoneMaterial;
+  if(type==='grass') mat = grassMaterials;
+  if(type==='water') mat = waterMaterial;
+  const b = new THREE.Mesh(geometry, mat);
+  b.position.set(x,y,z);
+  b.userData.type = type;
+  scene.add(b);
+  blocks.push(b);
+  if(type==='water') waterBlocks.push(b);
+}
+
+const saved = JSON.parse(localStorage.getItem('world')) || [];
+saved.forEach(b=>createBlock(b.x,b.y,b.z,b.type));
+
+if(blocks.length===0){
+  for(let x=-10;x<=10;x++){
+    for(let z=-10;z<=10;z++){
+      createBlock(x,0,z,'grass');
+    }
+  }
+}
+
+function saveWorld(){
+  localStorage.setItem('world',JSON.stringify(
+    blocks.map(b=>({
+      x:b.position.x,
+      y:b.position.y,
+      z:b.position.z,
+      type:b.userData.type
+    }))
+  ));
+}
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2(0,0);
+
+addEventListener('mousedown',e=>{
+  raycaster.setFromCamera(mouse,camera);
+  const hits = raycaster.intersectObjects(blocks);
+  if(!hits.length) return;
+  const hit = hits[0];
+  if(e.button===0){
+    const p = hit.object.position.clone().add(hit.face.normal);
+    createBlock(p.x,p.y,p.z,currentBlock);
+    saveWorld();
+  }
+  if(e.button===2){
+    scene.remove(hit.object);
+    blocks.splice(blocks.indexOf(hit.object),1);
+    saveWorld();
+  }
+});
+addEventListener('contextmenu',e=>e.preventDefault());
+
+let t = 0;
+function animateWater(){
+  t += 0.02;
+  waterBlocks.forEach(b=>{
+    b.position.y += Math.sin(t + b.position.x + b.position.z) * 0.0015;
+  });
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  animateWater();
+  const speed = 0.1;
+  if(keys.KeyW) controls.moveForward(speed);
+  if(keys.KeyS) controls.moveForward(-speed);
+  if(keys.KeyA) controls.moveRight(-speed);
+  if(keys.KeyD) controls.moveRight(speed);
+  velY -= gravity;
+  camera.position.y += velY;
+  if(camera.position.y<2){ velY=0; camera.position.y=2; canJump=true; }
+  if(keys.Space && canJump){ velY=0.18; canJump=false; }
+  renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
